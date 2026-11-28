@@ -34,7 +34,7 @@ export function AuthProvider({ children }) {
     if (!supabase || !session?.user?.id) { setProfile(null); setProfileLoading(false); setProfileError(null); return }
     let alive = true
     setProfileLoading(true)
-    supabase.from('profiles').select('id,full_name,email,role').eq('id', session.user.id).maybeSingle()
+    supabase.from('profiles').select('id,full_name,email,role,phone,timezone').eq('id', session.user.id).maybeSingle()
       .then(({ data, error }) => {
         if (!alive) return
         setProfile(data || null)
@@ -44,6 +44,12 @@ export function AuthProvider({ children }) {
       .catch(error => { if (alive) { setProfile(null); setProfileError(error.message); setProfileLoading(false) } })
     return () => { alive = false }
   }, [session?.user?.id])
-  return <AuthContext.Provider value={{ session, profile, profileLoading, profileError, loading }}>{children}</AuthContext.Provider>
+  const refreshProfile = async () => {
+    if (!supabase || !session?.user?.id) return
+    const { data, error } = await supabase.from('profiles').select('id,full_name,email,role,phone,timezone').eq('id', session.user.id).maybeSingle()
+    if (!error) { setProfile(data || null); setProfileError(null) }
+    return { data, error }
+  }
+  return <AuthContext.Provider value={{ session, profile, profileLoading, profileError, loading, refreshProfile }}>{children}</AuthContext.Provider>
 }
 export function useAuth() { return useContext(AuthContext) }
