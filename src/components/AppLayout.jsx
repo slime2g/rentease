@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Bell, Building2, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleDollarSign, ClipboardList, FileCheck2, LayoutDashboard, LogOut, Menu, Moon, Receipt, Search, Settings, Sun, Users, Wrench, X } from 'lucide-react'
+import { Bell, Building2, CalendarDays, ChartNoAxesCombined, ChevronDown, CircleDollarSign, ClipboardList, FileCheck2, LayoutDashboard, LogOut, Menu, Moon, Receipt, Search, Settings, Sun, Trash2, Users, Wrench, X } from 'lucide-react'
 import { supabase } from '../lib/supabase.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 
 const groups = [
   { title:'Workspace', links:[['Dashboard','/',LayoutDashboard],['Properties','/properties',Building2],['Rooms','/rooms',ClipboardList],['Tenants','/tenants',Users],['Agreements','/agreements',FileCheck2]] },
   { title:'Rent & finances', links:[['Payments','/payments',CircleDollarSign],['Rent schedule','/schedule',CalendarDays],['Calendar','/calendar',CalendarDays],['Reports','/reports',ChartNoAxesCombined],['Expenses','/expenses',Receipt],['Maintenance','/maintenance',Wrench]] },
-  { title:'Manage', links:[['Settings','/settings',Settings]] },
+  { title:'Manage', links:[['Trash','/trash',Trash2],['Settings','/settings',Settings]] },
 ]
 
 export default function AppLayout() {

@@ -60,7 +60,7 @@ export default function PropertiesPage(){
     try{
       const result=await deleteRecordAndRelated('property',property.id,property.name)
       if(!result.deleted)return
-      setNotice(result.cleanupError?'Property and related records deleted; some stored files could not be removed.':'Property and all listed related records deleted.')
+      setNotice('Property and its related records moved to Trash. You can restore them from the Trash page.')
       if(selected?.id===property.id)setSelected(null)
       await load()
     }catch(e){setError(e.message||'Could not delete this property.')}

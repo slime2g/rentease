@@ -45,7 +45,7 @@ export default function RoomsPage(){
     try{
       const result=await deleteRecordAndRelated('room',room.id,`Room ${room.room_number}`)
       if(!result.deleted)return
-      setNotice(result.cleanupError?'Room and related records deleted; some stored files could not be removed.':'Room and all listed related records deleted.')
+      setNotice('Room and its related records moved to Trash. You can restore them from the Trash page.')
       if(selected?.id===room.id)setSelected(null)
       await load()
     }catch(e){setError(e.message||'Could not delete this room.')}

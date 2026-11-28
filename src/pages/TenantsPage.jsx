@@ -81,7 +81,7 @@ export default function TenantsPage(){
     try{
       const result=await deleteRecordAndRelated('tenant',tenant.id,tenant.full_name)
       if(!result.deleted)return
-      setSelected(null);setNotice(result.cleanupError?'Tenant and related records deleted; some stored files could not be removed.':'Tenant and all listed related records deleted.');await load()
+      setSelected(null);setNotice('Tenant and its related records moved to Trash. You can restore them from the Trash page.');await load()
     }catch(e){setError(e.message||'Could not delete this tenant.')}
     finally{setBusy(false)}
   }

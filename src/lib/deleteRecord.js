@@ -8,7 +8,7 @@ const labels={
 const buckets={property_images:'property-images',tenant_files:'tenant-files',agreements:'agreements',expense_receipts:'expense-receipts'}
 
 export async function deleteRecordAndRelated(entityType,id,name){
-  const {data:preview,error:previewError}=await supabase.rpc('delete_rentease_record',{p_entity_type:entityType,p_entity_id:id,p_delete:false})
+  const {data:preview,error:previewError}=await supabase.rpc('archive_rentease_record',{p_entity_type:entityType,p_entity_id:id,p_archive:false})
   if(previewError)throw previewError
   const counts=preview?.counts||{},files=preview?.files||{}
   const rootLabel=entityType==='property'?'property':entityType==='room'?'room':'tenant profile'
@@ -19,16 +19,19 @@ export async function deleteRecordAndRelated(entityType,id,name){
   const storedFiles=Object.entries(buckets).reduce((sum,[key])=>sum+(files[key]||[]).length,0)
   const details=[`1 ${rootLabel}`,...related,...money,...(storedFiles?[`${storedFiles} stored file(s)`]:[])].join('\n• ')
   const warning=entityType==='tenant'?'\n\nAny rooms with no remaining active tenancy will be marked vacant.':''
-  if(!window.confirm(`Permanently delete ${name} and all related records?\n\nThis will remove:\n• ${details}${warning}\n\nThis cannot be undone and deleted payment/expense history will no longer appear in accounting reports.`))return {deleted:false}
+  if(!window.confirm(`Move ${name} and its related records to Trash?\n\nThis will remove from active records:\n• ${details}${warning}\n\nYou can restore this record and its history from Trash. Stored files are kept until you permanently delete the trash item.`))return {deleted:false}
 
-  const {data:result,error:deleteError}=await supabase.rpc('delete_rentease_record',{p_entity_type:entityType,p_entity_id:id,p_delete:true})
+  const {data:result,error:deleteError}=await supabase.rpc('archive_rentease_record',{p_entity_type:entityType,p_entity_id:id,p_archive:true})
   if(deleteError)throw deleteError
-  const paths=result?.files||files
-  const cleanupResults=await Promise.all(Object.entries(buckets).map(async([key,bucket])=>{
-    const items=paths[key]||[]
-    if(!items.length)return null
-    const {error}=await supabase.storage.from(bucket).remove(items)
+  return {deleted:true,counts:result?.counts||counts,trashId:result?.id}
+}
+
+export async function removeTrashedFiles(files={}){
+  const results=await Promise.all(Object.entries(buckets).map(async([key,bucket])=>{
+    const paths=files[key]||[]
+    if(!paths.length)return null
+    const {error}=await supabase.storage.from(bucket).remove(paths)
     return error
   }))
-  return {deleted:true,cleanupError:cleanupResults.find(Boolean)||null,counts:result?.counts||counts}
+  return results.find(Boolean)||null
 }

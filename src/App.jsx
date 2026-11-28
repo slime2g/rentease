@@ -19,6 +19,7 @@ const AgreementsPage=lazy(()=>import('./pages/AgreementsPage.jsx'))
 const MaintenancePage=lazy(()=>import('./pages/MaintenancePage.jsx'))
 const ExpensesPage=lazy(()=>import('./pages/ExpensesPage.jsx'))
 const ReportsPage=lazy(()=>import('./pages/ReportsPage.jsx'))
+const TrashPage=lazy(()=>import('./pages/TrashPage.jsx'))
 
 export default function App(){return <AuthProvider><Suspense fallback={<div className="grid min-h-screen place-items-center text-sm text-slate-500">Loading RentEase…</div>}><Routes>
   <Route path="/login" element={<LoginPage/>}/>
@@ -28,7 +29,7 @@ export default function App(){return <AuthProvider><Suspense fallback={<div clas
     <Route path="properties" element={<PropertiesPage/>}/><Route path="rooms" element={<RoomsPage/>}/>
     <Route path="tenants" element={<TenantsPage/>}/><Route path="payments" element={<PaymentsPage/>}/>
     <Route path="schedule" element={<RentSchedulePage/>}/><Route path="calendar" element={<CalendarPage/>}/><Route path="reports" element={<ReportsPage/>}/>
-    <Route path="agreements" element={<AgreementsPage/>}/><Route path="maintenance" element={<MaintenancePage/>}/><Route path="expenses" element={<ExpensesPage/>}/><Route path="settings" element={<FeaturePlaceholder/>}/>
+    <Route path="agreements" element={<AgreementsPage/>}/><Route path="maintenance" element={<MaintenancePage/>}/><Route path="expenses" element={<ExpensesPage/>}/><Route path="trash" element={<TrashPage/>}/><Route path="settings" element={<FeaturePlaceholder/>}/>
     <Route path="notifications" element={<NotificationsPage/>}/>
   </Route></Route>
   <Route path="*" element={<Navigate to="/" replace/>}/>

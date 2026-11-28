@@ -46,7 +46,7 @@ Put your project URL and publishable key in `.env.local`. Browser-side values ar
    values ('AUTH-USER-UUID', 'Landlord', 'landlord@example.com');
    ```
 
-6. Run `supabase/migrations/202611280002_rent_periods_and_payment_status.sql`, then `supabase/migrations/202611280003_notifications_and_calendar.sql`, then `supabase/migrations/202611280004_cascade_delete_records.sql`, in the SQL Editor, in that order. Migration 004 installs the admin-only transactional deletion function used by the property, room, and tenant delete actions.
+6. Run `supabase/migrations/202611280002_rent_periods_and_payment_status.sql`, `supabase/migrations/202611280003_notifications_and_calendar.sql`, `supabase/migrations/202611280004_cascade_delete_records.sql`, and `supabase/migrations/202611280005_recoverable_trash.sql`, in the SQL Editor, in that order. Migration 004 installs the initial delete function; migration 005 adds a private restore snapshot and admin-only restore/permanent-delete functions.
 7. Confirm the initial migration created the four private Storage buckets: `property-images`, `tenant-files`, `agreements`, and `expense-receipts`.
 
 For local Supabase CLI development, run `npx supabase init`, then `npx supabase start`. Link a hosted project with `npx supabase link --project-ref <project-ref>` and apply migrations with `npx supabase db push`.
@@ -112,7 +112,7 @@ SMS and email delivery will report configuration errors until the corresponding 
 
 ## Phase 6: agreements, maintenance, expenses and reports
 
-The Agreements page stores private signed files, downloads them through short-lived signed links, tracks start/expiry dates, and can generate a printable draft with tenancy details and administrator-entered terms. Drafts are clearly marked for review before signing. Maintenance records track property/room, issue, report date, technician, cost, status and completion. Expenses track property costs by category and date and keep optional receipt files in private storage. Financial Reports query actual payments, rent-period balances, expenses, maintenance and room statuses; date/property filters apply to financial activity. Reports print or save as PDF from the browser, and export an Excel-compatible CSV. The deletion migration adds a preview and atomic database cleanup for deleting a property, room, or tenant, including associated accounting/history rows. Supabase Storage files are removed immediately after the database transaction commits.
+The Agreements page stores private signed files, downloads them through short-lived signed links, tracks start/expiry dates, and can generate a printable draft with tenancy details and administrator-entered terms. Drafts are clearly marked for review before signing. Maintenance records track property/room, issue, report date, technician, cost, status and completion. Expenses track property costs by category and date and keep optional receipt files in private storage. Financial Reports query actual payments, rent-period balances, expenses, maintenance and room statuses; date/property filters apply to financial activity. Reports print or save as PDF from the browser, and export an Excel-compatible CSV. Deleting a property, room, or tenant moves its dependent accounting/history rows into a private Trash snapshot, removing them from active reports. The Trash page can restore rows with their original IDs; stored files remain available until the Trash item is permanently deleted.
 
 ## Phase 7: testing, security and deployment
 
