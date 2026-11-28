@@ -1,0 +1,4 @@
+project_id = "rentease"
+
+[functions.rent-reminders]
+verify_jwt = false

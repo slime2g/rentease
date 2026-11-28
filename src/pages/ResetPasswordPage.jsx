@@ -1,0 +1,9 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { supabase } from '../lib/supabase.js'
+
+export default function ResetPasswordPage() {
+  const [password,setPassword]=useState(''), [message,setMessage]=useState(''), [error,setError]=useState(''), [busy,setBusy]=useState(false)
+  async function submit(event){event.preventDefault();setError('');setMessage('');if(!supabase){setError('Supabase is not configured.');return}setBusy(true);const {error:err}=await supabase.auth.updateUser({password});setBusy(false);if(err)setError(err.message);else setMessage('Password updated. You can now sign in with your new password.')}
+  return <main className="grid min-h-screen place-items-center bg-slate-50 px-5 dark:bg-slate-950"><section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900"><p className="text-sm font-semibold text-blue-800 dark:text-blue-300">RentEase</p><h1 className="mt-4 text-2xl font-semibold text-slate-900 dark:text-white">Choose a new password</h1><p className="mt-2 text-sm text-slate-500">Use at least 8 characters for your administrator account.</p><form onSubmit={submit} className="mt-6 space-y-4"><label className="block text-sm font-medium text-slate-700 dark:text-slate-300">New password<input className="form-input mt-2" required minLength={8} type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>{error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}{message&&<p role="status" className="text-sm text-emerald-700">{message}</p>}<button disabled={busy} className="w-full rounded-xl bg-blue-900 px-4 py-3 font-medium text-white disabled:opacity-60">{busy?'Saving…':'Update password'}</button></form><Link className="mt-5 inline-block text-sm font-medium text-blue-800 dark:text-blue-300" to="/login">Back to sign in</Link></section></main>
+}
