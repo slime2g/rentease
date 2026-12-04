@@ -17,10 +17,14 @@ function doPost(event) {
     }
 
     const to = String(payload.to || '').trim()
+    const bcc = String(payload.bcc || '').trim()
     const subject = String(payload.subject || '').replace(/[\r\n]+/g, ' ').trim()
     const body = String(payload.text || '').trim()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) || to.length > 254) {
       return json_({ success: false, error: 'The tenant email address is invalid.' })
+    }
+    if (bcc && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bcc) || bcc.length > 254)) {
+      return json_({ success: false, error: 'The landlord copy email address is invalid.' })
     }
     if (!subject || subject.length > MAX_SUBJECT_LENGTH) {
       return json_({ success: false, error: 'The email subject is missing or too long.' })
@@ -32,13 +36,15 @@ function doPost(event) {
       return json_({ success: false, error: 'The Gmail daily email recipient quota has been reached.' })
     }
 
-    MailApp.sendEmail({
+    const mail = {
       to: to,
       subject: subject,
       body: body,
       htmlBody: escapeHtml_(body).replace(/\n/g, '<br>'),
       name: 'RentEase',
-    })
+    }
+    if (bcc && bcc.toLowerCase() !== to.toLowerCase()) mail.bcc = bcc
+    MailApp.sendEmail(mail)
     return json_({ success: true, reference: 'gmail-apps-script' })
   } catch (error) {
     return json_({ success: false, error: error && error.message ? error.message : 'Gmail could not send this email.' })

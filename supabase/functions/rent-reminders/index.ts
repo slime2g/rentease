@@ -108,7 +108,7 @@ function normalizeGhanaPhone(phone: string) {
   return value
 }
 
-async function sendViaProvider(channel: string, recipient: string, text: string, subject = 'RentEase rent reminder') {
+async function sendViaProvider(channel: string, recipient: string, text: string, subject = 'RentEase rent reminder', bcc = '') {
   if (channel === 'email') {
     const provider = (Deno.env.get('EMAIL_PROVIDER') || 'resend').toLowerCase()
     if (provider === 'google_apps_script') {
@@ -117,7 +117,7 @@ async function sendViaProvider(channel: string, recipient: string, text: string,
       if (!url || !token) throw new Error('Gmail sending is not configured. Add GOOGLE_APPS_SCRIPT_URL and GOOGLE_APPS_SCRIPT_TOKEN to Supabase Edge Function secrets.')
       const response = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, to: recipient, subject, text }),
+        body: JSON.stringify({ token, to: recipient, bcc, subject, text }),
       })
       const body = await response.json().catch(() => ({}))
       if (!response.ok || body.success !== true) throw new Error(body.error || `Google Apps Script returned HTTP ${response.status}. Check that the web app is deployed for anonymous access.`)
@@ -130,7 +130,7 @@ async function sendViaProvider(channel: string, recipient: string, text: string,
     const safeText = escapeHtml(text)
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [recipient], subject, text, html: `<p>${safeText.replace(/\n/g, '<br>')}</p>` }),
+      body: JSON.stringify({ from, to: [recipient], bcc: bcc && bcc.toLowerCase() !== recipient.toLowerCase() ? [bcc] : undefined, subject, text, html: `<p>${safeText.replace(/\n/g, '<br>')}</p>` }),
     })
     const body = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(body.message || `Resend returned HTTP ${response.status}.`)
@@ -186,7 +186,8 @@ async function deliver(admin: ReturnType<typeof supabaseAdmin>, target: Target, 
   try {
     if (!recipient) throw new Error(channel === 'email' ? 'This tenant has no email address saved in their profile.' : 'Administrator phone is not set in the RentEase profile.')
     const text = channel === 'email' ? tenantEmailMessage(target, config, manual) : messageFor(target, config, manual)
-    const providerReference = await sendViaProvider(channel, recipient, text, emailSubject(target, config, manual))
+    const adminCopy = channel === 'email' && String(profile.email || '').toLowerCase() !== recipient.toLowerCase() ? String(profile.email || '') : ''
+    const providerReference = await sendViaProvider(channel, recipient, text, emailSubject(target, config, manual), adminCopy)
     const { error } = await admin.from('notification_logs').update({ status: 'sent', provider_reference: providerReference || null, error_message: null, sent_at: new Date().toISOString() }).eq('id', log.id)
     if (error) throw new Error(error.message)
     return { channel, status: 'sent' }
@@ -229,7 +230,8 @@ async function retryFailed(admin: ReturnType<typeof supabaseAdmin>, profile: Any
     try {
       if (!recipient) throw new Error(log.channel === 'email' ? 'This tenant has no email address saved in their profile.' : 'Administrator phone is not set in the RentEase profile.')
       const text = log.channel === 'email' ? tenantEmailMessage(target, config, !config) : config ? messageFor(target, config) : messageFor(target, null, true)
-      const reference = await sendViaProvider(log.channel, recipient, text, emailSubject(target, config, !config))
+      const adminCopy = log.channel === 'email' && String(profile.email || '').toLowerCase() !== recipient.toLowerCase() ? String(profile.email || '') : ''
+      const reference = await sendViaProvider(log.channel, recipient, text, emailSubject(target, config, !config), adminCopy)
       await admin.from('notification_logs').update({ status: 'sent', recipient, provider_reference: reference || null, error_message: null, sent_at: new Date().toISOString() }).eq('id', log.id)
       results.push({ id: log.id, status: 'sent' })
     } catch (err) {

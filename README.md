@@ -108,7 +108,7 @@ To deploy automated delivery after applying all three migrations:
    $$);
    ```
 
-SMS and email delivery will report configuration errors until the corresponding provider secrets and administrator contact details are set. Email delivery also requires an email address on the tenant's profile and a verified production sender domain. Manual reminders also require the Edge Function to be deployed.
+SMS and email delivery will report configuration errors until the corresponding provider secrets and administrator contact details are set. Email delivery requires an email address on the tenant's profile. With the Google Apps Script Gmail provider, the tenant receives the message and the landlord's account email is included as a private BCC copy; a custom domain is not required. Resend production sending requires a verified sender domain. Manual reminders also require the Edge Function to be deployed.
 
 ## Phase 6: agreements, maintenance, expenses and reports
 
