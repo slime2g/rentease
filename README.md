@@ -71,7 +71,7 @@ Apply `supabase/migrations/202611280002_rent_periods_and_payment_status.sql` aft
 
 ## Phase 5: calendar and notifications
 
-The calendar shows rent due/overdue dates, rent period expiry, tenant move-in/move-out and agreement expiry. The Notifications page lets the administrator configure reminder schedules, save the contact phone number, send a manual reminder for an outstanding rent period, and review delivery attempts. Failed deliveries retry daily, up to five attempts.
+The calendar shows rent due/overdue dates, rent period expiry, tenant move-in/move-out and agreement expiry. The Notifications page lets the administrator configure reminder schedules, save the administrator phone number for SMS, send a manual reminder for an outstanding rent period, and review delivery attempts. Email reminders go to the tenant email saved on that tenant's profile; SMS reminders go to the administrator phone. Missing tenant email addresses are recorded as failed deliveries. Failed deliveries retry daily, up to five attempts.
 
 To deploy automated delivery after applying all three migrations:
 
@@ -108,7 +108,7 @@ To deploy automated delivery after applying all three migrations:
    $$);
    ```
 
-SMS and email delivery will report configuration errors until the corresponding provider secrets and administrator contact details are set. Manual reminders also require the Edge Function to be deployed.
+SMS and email delivery will report configuration errors until the corresponding provider secrets and administrator contact details are set. Email delivery also requires an email address on the tenant's profile and a verified production sender domain. Manual reminders also require the Edge Function to be deployed.
 
 ## Phase 6: agreements, maintenance, expenses and reports
 

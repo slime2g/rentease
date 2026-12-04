@@ -81,6 +81,25 @@ function messageFor(target: Target, config: AnyRow | null, manual = false) {
   return `RentEase Alert: The tenancy agreement${target.title ? ` “${target.title}”` : ''} for ${target.tenantName}, Room ${target.room} at ${target.property}, expires ${days ? `in ${days} day${days === 1 ? '' : 's'}` : 'today'}. Expiry date: ${prettyDate(target.periodEnd!)}. Please follow up.`
 }
 
+function tenantEmailMessage(target: Target, config: AnyRow | null, manual = false) {
+  const greeting = `Hello ${target.tenantName},`
+  if (manual) return `${greeting}\n\nThis is a reminder that your rent for Room ${target.room} at ${target.property} has an outstanding balance of ${money(target.balance)}. The due date is ${prettyDate(target.dueDate || target.periodEnd!)}. Please contact your landlord if you have already paid or have questions.`
+  const days = Number(config?.days_offset || 0)
+  if (config?.event === 'rent_expiry') return `${greeting}\n\nYour rent for Room ${target.room} at ${target.property} expires ${days ? `in ${days} day${days === 1 ? '' : 's'}` : 'today'} (${prettyDate(target.periodEnd!)}). The annual rent is ${money(target.annualRent)}. Please contact your landlord to discuss renewal.`
+  if (config?.event === 'rent_due') return `${greeting}\n\nYour rent for Room ${target.room} at ${target.property} is due today. The outstanding balance is ${money(target.balance)}. Please contact your landlord if you have already paid or need assistance.`
+  if (config?.event === 'overdue') return `${greeting}\n\nYour rent for Room ${target.room} at ${target.property} is ${days} days overdue. The outstanding balance is ${money(target.balance)}. Please contact your landlord if you have already paid or need to discuss this.`
+  return `${greeting}\n\nYour tenancy agreement${target.title ? ` “${target.title}”` : ''} for Room ${target.room} at ${target.property} expires ${days ? `in ${days} day${days === 1 ? '' : 's'}` : 'today'} (${prettyDate(target.periodEnd!)}). Please contact your landlord to discuss renewal.`
+}
+
+function emailSubject(target: Target, config: AnyRow | null, manual = false) {
+  if (manual) return 'Rent payment reminder'
+  if (config?.event === 'rent_expiry') return 'Rent expiry reminder'
+  if (config?.event === 'rent_due') return 'Rent payment due today'
+  if (config?.event === 'overdue') return 'Rent payment overdue'
+  if (config?.event === 'agreement_expiry') return `Tenancy agreement expiry reminder${target.title ? `: ${target.title}` : ''}`
+  return 'RentEase reminder'
+}
+
 function normalizeGhanaPhone(phone: string) {
   let value = phone.replace(/[\s()-]/g, '')
   if (value.startsWith('+')) value = value.slice(1)
@@ -89,7 +108,7 @@ function normalizeGhanaPhone(phone: string) {
   return value
 }
 
-async function sendViaProvider(channel: string, recipient: string, text: string) {
+async function sendViaProvider(channel: string, recipient: string, text: string, subject = 'RentEase rent reminder') {
   if (channel === 'email') {
     const apiKey = Deno.env.get('RESEND_API_KEY')
     const from = Deno.env.get('RESEND_FROM_EMAIL')
@@ -97,7 +116,7 @@ async function sendViaProvider(channel: string, recipient: string, text: string)
     const safeText = escapeHtml(text)
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [recipient], subject: 'RentEase rent reminder', text, html: `<p>${safeText}</p>` }),
+      body: JSON.stringify({ from, to: [recipient], subject, text, html: `<p>${safeText.replace(/\n/g, '<br>')}</p>` }),
     })
     const body = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(body.message || `Resend returned HTTP ${response.status}.`)
@@ -113,9 +132,14 @@ async function sendViaProvider(channel: string, recipient: string, text: string)
     body: JSON.stringify({ From: senderId, To: phone, Content: text }),
   })
   const body = await response.json().catch(() => ({}))
-  const responseCode = body.ResponseCode ?? body.responseCode
-  if (!response.ok || (responseCode !== undefined && String(responseCode) !== '0')) throw new Error(body.Message || body.message || `Hubtel returned HTTP ${response.status}.`)
-  return String(body.MessageId || body.messageId || body.Data?.MessageId || '')
+  // Hubtel's current SMS API returns `status` / `statusDescription`; older
+  // responses use `ResponseCode` / `Message`. Treat every non-zero code as a
+  // rejected send so the delivery log cannot claim it was sent successfully.
+  const responseCode = body.status ?? body.ResponseCode ?? body.responseCode
+  if (!response.ok || (responseCode !== undefined && String(responseCode) !== '0')) {
+    throw new Error(body.statusDescription || body.Message || body.message || `Hubtel returned HTTP ${response.status}.`)
+  }
+  return String(body.messageId || body.MessageId || body.Data?.MessageId || '')
 }
 
 async function createOrReuseLog(admin: ReturnType<typeof supabaseAdmin>, args: { notificationId: string | null; periodId: string | null; dedupeKey: string | null; tenancyId: string | null; channel: string; recipient: string }) {
@@ -142,12 +166,13 @@ async function createOrReuseLog(admin: ReturnType<typeof supabaseAdmin>, args: {
 }
 
 async function deliver(admin: ReturnType<typeof supabaseAdmin>, target: Target, profile: AnyRow, channel: string, config: AnyRow | null, manual = false) {
-  const recipient = channel === 'email' ? String(profile.email || '') : String(profile.phone || '')
+  const recipient = channel === 'email' ? String(target.tenancy.tenants?.email || '') : String(profile.phone || '')
   const log = await createOrReuseLog(admin, { notificationId: manual ? null : config?.id, periodId: target.periodId || null, dedupeKey: manual ? null : target.agreementId || target.periodId || null, tenancyId: target.tenancy?.id || null, channel, recipient })
   if (log.skip) return { channel, status: 'already_sent' }
   try {
-    if (!recipient) throw new Error(`Administrator ${channel === 'email' ? 'email' : 'phone'} is not set in the RentEase profile.`)
-    const providerReference = await sendViaProvider(channel, recipient, messageFor(target, config, manual))
+    if (!recipient) throw new Error(channel === 'email' ? 'This tenant has no email address saved in their profile.' : 'Administrator phone is not set in the RentEase profile.')
+    const text = channel === 'email' ? tenantEmailMessage(target, config, manual) : messageFor(target, config, manual)
+    const providerReference = await sendViaProvider(channel, recipient, text, emailSubject(target, config, manual))
     const { error } = await admin.from('notification_logs').update({ status: 'sent', provider_reference: providerReference || null, error_message: null, sent_at: new Date().toISOString() }).eq('id', log.id)
     if (error) throw new Error(error.message)
     return { channel, status: 'sent' }
@@ -161,7 +186,7 @@ async function deliver(admin: ReturnType<typeof supabaseAdmin>, target: Target, 
 async function retryFailed(admin: ReturnType<typeof supabaseAdmin>, profile: AnyRow) {
   const now = new Date().toISOString()
   const { data: logs, error } = await admin.from('notification_logs')
-    .select('id,notification_id,rent_period_id,dedupe_key,tenancy_id,channel,recipient,status,attempt_count,next_attempt_at,notifications(id,name,event,days_offset,enabled),tenancies(id,annual_rent,tenants(full_name),rooms(room_number,properties(name))),rent_periods(id,tenancy_id,due_date,period_end,amount_due,payments(amount),tenancies(id,annual_rent,tenants(full_name),rooms(room_number,properties(name))))')
+    .select('id,notification_id,rent_period_id,dedupe_key,tenancy_id,channel,recipient,status,attempt_count,next_attempt_at,notifications(id,name,event,days_offset,enabled),tenancies(id,annual_rent,tenants(full_name,email),rooms(room_number,properties(name))),rent_periods(id,tenancy_id,due_date,period_end,amount_due,payments(amount),tenancies(id,annual_rent,tenants(full_name,email),rooms(room_number,properties(name))))')
     .in('status', ['queued', 'failed']).lte('next_attempt_at', now).lt('attempt_count', MAX_ATTEMPTS).order('created_at').limit(100)
   if (error) throw new Error(error.message)
   const results = []
@@ -172,16 +197,25 @@ async function retryFailed(admin: ReturnType<typeof supabaseAdmin>, profile: Any
     let target: Target
     if (period) target = targetForRentPeriod(period)
     else if (config?.event === 'agreement_expiry' && log.dedupe_key) {
-      const { data: agreement } = await admin.from('agreements').select('id,title,expires_on,tenancies(id,annual_rent,tenants(full_name),rooms(room_number,properties(name)))').eq('id', log.dedupe_key).maybeSingle()
+      const { data: agreement } = await admin.from('agreements').select('id,title,expires_on,tenancies(id,annual_rent,tenants(full_name,email),rooms(room_number,properties(name)))').eq('id', log.dedupe_key).maybeSingle()
       if (!agreement) continue
       target = targetForAgreement(agreement)
     } else continue
-    const recipient = log.channel === 'email' ? String(profile.email || '') : String(profile.phone || '')
+    const recipient = log.channel === 'email' ? String(target.tenancy.tenants?.email || '') : String(profile.phone || '')
+    if (log.channel === 'email' && String(log.recipient || '').toLowerCase() !== recipient.toLowerCase()) {
+      const note = recipient
+        ? 'Not automatically retried because this older email was addressed to a different recipient. Send a new reminder to email the tenant.'
+        : 'Tenant email is missing from their profile; this older reminder was not automatically retried.'
+      await admin.from('notification_logs').update({ status: 'failed', recipient, error_message: note, next_attempt_at: null }).eq('id', log.id)
+      results.push({ id: log.id, status: 'failed', error: note })
+      continue
+    }
     const attempt = Number(log.attempt_count || 0) + 1
     await admin.from('notification_logs').update({ status: 'queued', attempt_count: attempt, next_attempt_at: new Date(Date.now() + DAY_MS).toISOString() }).eq('id', log.id)
     try {
-      const text = config ? messageFor(target, config) : messageFor(target, null, true)
-      const reference = await sendViaProvider(log.channel, recipient, text)
+      if (!recipient) throw new Error(log.channel === 'email' ? 'This tenant has no email address saved in their profile.' : 'Administrator phone is not set in the RentEase profile.')
+      const text = log.channel === 'email' ? tenantEmailMessage(target, config, !config) : config ? messageFor(target, config) : messageFor(target, null, true)
+      const reference = await sendViaProvider(log.channel, recipient, text, emailSubject(target, config, !config))
       await admin.from('notification_logs').update({ status: 'sent', recipient, provider_reference: reference || null, error_message: null, sent_at: new Date().toISOString() }).eq('id', log.id)
       results.push({ id: log.id, status: 'sent' })
     } catch (err) {
@@ -195,7 +229,7 @@ async function retryFailed(admin: ReturnType<typeof supabaseAdmin>, profile: Any
 
 async function manualSend(admin: ReturnType<typeof supabaseAdmin>, profile: AnyRow, periodId: string, channels: string[]) {
   const { data: period, error } = await admin.from('rent_periods')
-    .select('id,due_date,period_end,amount_due,status,payments(amount),tenancies(id,tenant_id,room_id,annual_rent,tenants(full_name,phone),rooms(room_number,properties(name,location)))')
+    .select('id,due_date,period_end,amount_due,status,payments(amount),tenancies(id,tenant_id,room_id,annual_rent,tenants(full_name,email,phone),rooms(room_number,properties(name,location)))')
     .eq('id', periodId).maybeSingle()
   if (error) throw new Error(error.message)
   if (!period) throw new Error('Rent period not found.')
@@ -217,8 +251,8 @@ async function scheduledRun(admin: ReturnType<typeof supabaseAdmin>) {
   const retryResults = await retryFailed(admin, profile)
   const rentNeeded = (schedules || []).some(config => ['rent_expiry', 'rent_due', 'overdue'].includes(config.event))
   const agreementNeeded = (schedules || []).some(config => config.event === 'agreement_expiry')
-  const periodPromise = rentNeeded ? fetchAll((from, to) => admin.from('rent_periods').select('id,tenancy_id,due_date,period_end,amount_due,status,payments(amount),tenancies!inner(id,status,annual_rent,tenants(full_name),rooms(room_number,properties(name)))').eq('tenancies.status', 'active').range(from, to)) : Promise.resolve([])
-  const agreementPromise = agreementNeeded ? fetchAll((from, to) => admin.from('agreements').select('id,title,expires_on,tenancy_id,tenancies!inner(id,status,annual_rent,tenants(full_name),rooms(room_number,properties(name)))').not('expires_on', 'is', null).eq('tenancies.status', 'active').range(from, to)) : Promise.resolve([])
+  const periodPromise = rentNeeded ? fetchAll((from, to) => admin.from('rent_periods').select('id,tenancy_id,due_date,period_end,amount_due,status,payments(amount),tenancies!inner(id,status,annual_rent,tenants(full_name,email),rooms(room_number,properties(name)))').eq('tenancies.status', 'active').range(from, to)) : Promise.resolve([])
+  const agreementPromise = agreementNeeded ? fetchAll((from, to) => admin.from('agreements').select('id,title,expires_on,tenancy_id,tenancies!inner(id,status,annual_rent,tenants(full_name,email),rooms(room_number,properties(name)))').not('expires_on', 'is', null).eq('tenancies.status', 'active').range(from, to)) : Promise.resolve([])
   const [periods, agreements] = await Promise.all([periodPromise, agreementPromise])
   const targets: Array<{ target: Target; config: AnyRow }> = []
   for (const period of periods) {
