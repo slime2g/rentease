@@ -110,6 +110,20 @@ function normalizeGhanaPhone(phone: string) {
 
 async function sendViaProvider(channel: string, recipient: string, text: string, subject = 'RentEase rent reminder') {
   if (channel === 'email') {
+    const provider = (Deno.env.get('EMAIL_PROVIDER') || 'resend').toLowerCase()
+    if (provider === 'google_apps_script') {
+      const url = Deno.env.get('GOOGLE_APPS_SCRIPT_URL')
+      const token = Deno.env.get('GOOGLE_APPS_SCRIPT_TOKEN')
+      if (!url || !token) throw new Error('Gmail sending is not configured. Add GOOGLE_APPS_SCRIPT_URL and GOOGLE_APPS_SCRIPT_TOKEN to Supabase Edge Function secrets.')
+      const response = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, to: recipient, subject, text }),
+      })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok || body.success !== true) throw new Error(body.error || `Google Apps Script returned HTTP ${response.status}. Check that the web app is deployed for anonymous access.`)
+      return String(body.reference || 'google-apps-script')
+    }
+    if (provider !== 'resend') throw new Error('EMAIL_PROVIDER must be resend or google_apps_script.')
     const apiKey = Deno.env.get('RESEND_API_KEY')
     const from = Deno.env.get('RESEND_FROM_EMAIL')
     if (!apiKey || !from) throw new Error('Email is not configured. Add RESEND_API_KEY and RESEND_FROM_EMAIL to Supabase Edge Function secrets.')
