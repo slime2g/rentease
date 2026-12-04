@@ -4,6 +4,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, Building2, CalendarClock, Cir
 import { CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { supabase } from '../lib/supabase.js'
 import { fetchAllRows } from '../lib/fetchAllRows.js'
+import { useAuth } from '../auth/AuthContext.jsx'
 
 const money = value => new Intl.NumberFormat('en-GH',{style:'currency',currency:'GHS',maximumFractionDigits:0}).format(Number(value)||0)
 const accraToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Accra',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
@@ -19,6 +20,7 @@ function Metric({title,value,caption,icon:Icon,tint='blue'}) {
 function Panel({title,subtitle,children,action}) { return <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"><div className="mb-5 flex items-start justify-between gap-4"><div><h2 className="font-semibold text-slate-900 dark:text-white">{title}</h2>{subtitle&&<p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}</div>{action}</div>{children}</section> }
 
 export default function DashboardPage() {
+  const { profile } = useAuth()
   const [data,setData]=useState(null), [loading,setLoading]=useState(true), [error,setError]=useState('')
   useEffect(()=>{
     if(!supabase){setError('Connect Supabase to load your real property and rent data.');setLoading(false);return}
@@ -67,7 +69,7 @@ export default function DashboardPage() {
   const totalRooms=data.rooms.length, occupancy=totalRooms?Math.round(computed.occupied/totalRooms*100):0
   const dueEvents=[...computed.dueSoon.slice(0,3).map(p=>({id:p.id,name:p.tenancies?.tenants?.full_name||'Tenant',room:p.tenancies?.rooms?.room_number,due:p.due_date,balance:p.balance,kind:'Rent due'})),...computed.upcomingTenancies.slice(0,3).map(t=>({id:t.id,name:t.tenants?.full_name||'Tenant',room:t.rooms?.room_number,due:t.end_date,balance:Number(t.annual_rent||0),kind:'Rent expiry'}))].sort((a,b)=>a.due.localeCompare(b.due)).slice(0,5)
   return <div className="space-y-7">
-    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-sm font-medium text-blue-800 dark:text-blue-300">Overview</p><h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl dark:text-white">Good day, Landlord</h1><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Here’s what’s happening with your rentals.</p></div><p className="text-sm text-slate-500 dark:text-slate-400">{new Intl.DateTimeFormat('en-GH',{dateStyle:'full',timeZone:'Africa/Accra'}).format(new Date())}</p></div>
+    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-sm font-medium text-blue-800 dark:text-blue-300">Overview</p><h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl dark:text-white">Good day, {profile?.full_name?.trim() || "Landlord"}</h1><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Here’s what’s happening with your rentals.</p></div><p className="text-sm text-slate-500 dark:text-slate-400">{new Intl.DateTimeFormat('en-GH',{dateStyle:'full',timeZone:'Africa/Accra'}).format(new Date())}</p></div>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Metric title="Properties" value={data.properties.length} caption="Active rental properties" icon={Building2}/>
       <Metric title="Total rooms" value={totalRooms} caption={`${computed.vacant} vacant · ${data.rooms.filter(r=>r.status==='under_maintenance').length} in maintenance`} icon={DoorOpen} tint="violet"/>
