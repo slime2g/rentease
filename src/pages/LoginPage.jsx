@@ -20,7 +20,12 @@ export default function LoginPage() {
       ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
       : await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/reset-password` })
     setBusy(false)
-    if (result.error) setError(result.error.message)
+    if (result.error) {
+      const rateLimited = result.error.status === 429 || result.error.code === 'over_request_rate_limit'
+      setError(rateLimited
+        ? 'Too many sign-in requests have come from this network. Please wait a few minutes before trying again. Your password may not have been checked yet.'
+        : result.error.message)
+    }
     else if (mode === 'recovery') setMessage('If an account exists for that email, a password reset link is on its way.')
     else navigate('/')
   }
