@@ -61,14 +61,9 @@ export default function TenantPortalPage() {
     const issue = description.trim()
     if (issue.length < 8) { setError('Please describe the maintenance issue in at least 8 characters.'); return }
     setBusy(true); setError(''); setNotice('')
-    const { error: insertError } = await supabase.from('maintenance').insert({
-      tenant_id: profile.tenant_id,
-      property_id: tenancy.rooms?.properties?.id,
-      room_id: tenancy.rooms?.id,
-      issue_description: issue,
-      date_reported: today(),
-      repair_cost: 0,
-      status: 'reported',
+    const { error: insertError } = await supabase.rpc('submit_tenant_maintenance_request', {
+      p_tenancy_id: tenancy.id,
+      p_issue_description: issue,
     })
     setBusy(false)
     if (insertError) { setError(insertError.message); return }

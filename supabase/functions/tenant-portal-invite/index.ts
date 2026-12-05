@@ -103,6 +103,27 @@ Deno.serve(async request => {
     return json({ error: 'This tenant already has portal access with a different email. Contact support before changing the linked login email.' }, 409)
   }
 
+  const { data: adminLimitRows, error: adminLimitError } = await admin.rpc('consume_rate_limit', {
+    p_key: `tenant-portal-invite-admin:${authData.user.id}`,
+    p_limit: 15,
+    p_window_seconds: 3600,
+  })
+  if (adminLimitError) return json({ error: `Could not check invitation rate limit: ${adminLimitError.message}` }, 500)
+  const adminLimit = Array.isArray(adminLimitRows) ? adminLimitRows[0] : adminLimitRows
+  if (!adminLimit?.allowed) return json({ error: 'Invitation limit reached. You can send up to 15 tenant portal invitations per hour.' }, 429)
+
+  const { data: tenantLimitRows, error: tenantLimitError } = await admin.rpc('consume_rate_limit', {
+    p_key: `tenant-portal-invite-tenant:${tenant.id}`,
+    p_limit: 3,
+    p_window_seconds: 86400,
+  })
+  if (tenantLimitError) return json({ error: `Could not check tenant invitation rate limit: ${tenantLimitError.message}` }, 500)
+  const tenantLimit = Array.isArray(tenantLimitRows) ? tenantLimitRows[0] : tenantLimitRows
+  if (!tenantLimit?.allowed) {
+    const waitHours = Math.max(1, Math.ceil(Number(tenantLimit?.retry_after_seconds || 3600) / 3600))
+    return json({ error: `This tenant has reached the invitation limit of 3 emails per day. Try again in about ${waitHours} hour(s).` }, 429)
+  }
+
   const redirectTo = `${siteOrigin}/reset-password`
   const { data: invite, error: inviteError } = await admin.auth.admin.generateLink({
     type: linkedProfile ? 'recovery' : 'invite',
