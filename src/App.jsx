@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthContext.jsx'
 import AppLayout from './components/AppLayout.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
+import TenantProtectedRoute from './components/TenantProtectedRoute.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import ResetPasswordPage from './pages/ResetPasswordPage.jsx'
 
@@ -21,10 +22,12 @@ const ExpensesPage=lazy(()=>import('./pages/ExpensesPage.jsx'))
 const ReportsPage=lazy(()=>import('./pages/ReportsPage.jsx'))
 const TrashPage=lazy(()=>import('./pages/TrashPage.jsx'))
 const SettingsPage=lazy(()=>import('./pages/SettingsPage.jsx'))
+const TenantPortalPage=lazy(()=>import('./pages/TenantPortalPage.jsx'))
 
 export default function App(){return <AuthProvider><Suspense fallback={<div className="grid min-h-screen place-items-center text-sm text-slate-500">Loading RentEase…</div>}><Routes>
   <Route path="/login" element={<LoginPage/>}/>
   <Route path="/reset-password" element={<ResetPasswordPage/>}/>
+  <Route element={<TenantProtectedRoute/>}><Route path="/tenant" element={<TenantPortalPage/>}/></Route>
   <Route element={<ProtectedRoute/>}><Route element={<AppLayout/>}>
     <Route index element={<DashboardPage/>}/>
     <Route path="properties" element={<PropertiesPage/>}/><Route path="rooms" element={<RoomsPage/>}/>
