@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Building2, CalendarDays, CircleDollarSign, LogOut, Send } from 'lucide-react'
+import { Building2, CalendarDays, CircleDollarSign, Download, FileCheck2, FileText, LogOut, Send } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -20,6 +20,7 @@ export default function TenantPortalPage() {
   const [tenancy, setTenancy] = useState(null)
   const [periods, setPeriods] = useState([])
   const [requests, setRequests] = useState([])
+  const [agreements, setAgreements] = useState([])
   const [description, setDescription] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -30,16 +31,18 @@ export default function TenantPortalPage() {
     if (!supabase || !profile?.tenant_id) { setLoading(false); setError('Your tenant portal is not linked to a tenant profile. Contact your landlord.'); return }
     setLoading(true)
     setError('')
-    const [tenancyResult, periodResult, requestResult] = await Promise.all([
+    const [tenancyResult, periodResult, requestResult, agreementResult] = await Promise.all([
       supabase.from('tenancies').select('id,status,start_date,end_date,annual_rent,rooms(id,room_number,properties(id,name,location))').eq('tenant_id', profile.tenant_id).eq('status', 'active').maybeSingle(),
       supabase.from('rent_periods').select('id,tenancy_id,period_start,period_end,due_date,amount_due,status,payments(id,amount,payment_date,method,receipt_number)').order('due_date', { ascending: false }),
       supabase.from('maintenance').select('id,issue_description,date_reported,status,completion_date,rooms(room_number,properties(name))').not('tenant_id', 'is', null).order('date_reported', { ascending: false }),
+      supabase.from('agreements').select('id,title,file_path,starts_on,expires_on,created_at,tenancies(rooms(room_number,properties(name)))').order('starts_on', { ascending: false, nullsFirst: false }),
     ])
-    const failed = tenancyResult.error || periodResult.error || requestResult.error
+    const failed = tenancyResult.error || periodResult.error || requestResult.error || agreementResult.error
     if (failed) { setError(failed.message); setLoading(false); return }
     setTenancy(tenancyResult.data || null)
     setPeriods(periodResult.data || [])
     setRequests(requestResult.data || [])
+    setAgreements(agreementResult.data || [])
     setLoading(false)
   }, [profile?.tenant_id])
 
@@ -72,6 +75,17 @@ export default function TenantPortalPage() {
     await load()
   }
 
+  async function openAgreement(agreement, download = false) {
+    setError('')
+    const { data, error: fileError } = await supabase.storage.from('agreements').createSignedUrl(
+      agreement.file_path,
+      60,
+      download ? { download: true } : undefined,
+    )
+    if (fileError) { setError(fileError.message); return }
+    window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
+  }
+
   const property = tenancy?.rooms?.properties
 
   return <main className="min-h-screen bg-slate-50 dark:bg-slate-950">
@@ -91,6 +105,16 @@ export default function TenantPortalPage() {
           <Summary icon={Building2} label="Current room" value={tenancy?`${property?.name||'Property'} · ${tenancy.rooms?.room_number||'Room'}`:'No active tenancy'} detail={tenancy?property?.location||'Current tenancy':'Contact your landlord for assistance'}/>
         </div>
         <div className="grid gap-5 lg:grid-cols-2">
+          <Panel title="My tenancy agreements" subtitle="Privately view or download agreement documents shared for your tenancy">
+            {agreements.length ? <div className="space-y-3">{agreements.map(agreement => {
+              const room = agreement.tenancies?.rooms
+              const propertyName = room?.properties?.name
+              return <article key={agreement.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-4 dark:border-slate-800">
+                <div className="flex min-w-0 items-start gap-3"><span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-300"><FileCheck2 size={17}/></span><div className="min-w-0"><p className="truncate font-medium text-slate-800 dark:text-slate-100">{agreement.title}</p><p className="mt-1 text-xs text-slate-500">{propertyName ? `${propertyName} · ` : ''}Room {room?.room_number || '—'}</p><p className="mt-1 text-xs text-slate-500">{dateLabel(agreement.starts_on)}{agreement.expires_on ? ` – ${dateLabel(agreement.expires_on)}` : ''}</p></div></div>
+                <div className="flex shrink-0 gap-1"><button type="button" onClick={() => openAgreement(agreement)} aria-label={`View ${agreement.title}`} title="View agreement" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"><FileText size={15}/>View</button><button type="button" onClick={() => openAgreement(agreement, true)} aria-label={`Download ${agreement.title}`} title="Download agreement" className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"><Download size={15}/></button></div>
+              </article>
+            })}</div> : <EmptyState title="No agreements available" description="Your landlord has not shared an agreement for your tenancy yet."/>}
+          </Panel>
           <Panel title="Rent and payment history" subtitle="Your rent periods and recorded payments">
             {periods.length?<div className="space-y-3">{periods.slice(0,8).map(period=><div key={period.id} className="rounded-xl border border-slate-100 p-4 dark:border-slate-800"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium text-slate-800 dark:text-slate-100">Due {dateLabel(period.due_date)}</p><p className="mt-1 text-xs text-slate-500">Period {dateLabel(period.period_start)} – {dateLabel(period.period_end)}</p></div><div className="text-right"><p className="font-semibold text-slate-800 dark:text-slate-100">{formatGhs(period.balance)}</p><p className="text-xs text-slate-500">remaining of {formatGhs(period.amount_due)}</p></div></div>{period.payments?.length>0&&<div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">{period.payments.map(payment=><div key={payment.id} className="flex flex-wrap justify-between gap-2 py-1 text-xs text-slate-500"><span>Payment {payment.receipt_number?`· ${payment.receipt_number}`:''}</span><span>{formatGhs(payment.amount)} · {dateLabel(payment.payment_date)}</span></div>)}</div>}</div>)}</div>:<EmptyState title="No rent periods yet" description="Your landlord has not added a rent period to your account."/>}
           </Panel>
