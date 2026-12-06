@@ -74,7 +74,7 @@ Deno.serve(async request => {
   let body: Record<string, unknown>
   try { body = await request.json() } catch { return json({ error: 'Invalid JSON request.' }, 400) }
   const mode = body.mode
-  if (mode !== 'insights' && mode !== 'message') return json({ error: 'Choose an available AI action.' }, 400)
+  if (mode !== 'insights' && mode !== 'message' && mode !== 'send_message') return json({ error: 'Choose an available AI action.' }, 400)
 
   let admin: ReturnType<typeof supabaseAdmin>
   try { admin = supabaseAdmin() } catch (error) {
@@ -93,6 +93,55 @@ Deno.serve(async request => {
   if (limitError) return json({ error: 'Could not verify AI usage limits. Try again later.' }, 500)
   const limitInfo = limit as { allowed?: boolean; retry_after_seconds?: number } | null
   if (!limitInfo?.allowed) return json({ error: `AI limit reached. Try again in about ${limitInfo?.retry_after_seconds ?? 0} seconds.` }, 429)
+
+  if (mode === 'send_message') {
+    const tenantId = typeof body.tenant_id === 'string' ? body.tenant_id : ''
+    const subject = typeof body.subject === 'string' ? body.subject.trim() : ''
+    const message = typeof body.message === 'string' ? body.message.trim() : ''
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId)) return json({ error: 'Choose a valid tenant.' }, 400)
+    if (subject.length < 3 || subject.length > 120) return json({ error: 'The email subject must be 3 to 120 characters.' }, 400)
+    if (message.length < 2 || message.length > 5000) return json({ error: 'The email message must be 2 to 5000 characters.' }, 400)
+
+    const { data: tenant, error: tenantError } = await admin.from('tenants')
+      .select('id,full_name,email,archived_at').eq('id', tenantId).maybeSingle()
+    if (tenantError || !tenant || tenant.archived_at) return json({ error: 'The selected tenant is unavailable.' }, 404)
+    const { data: tenancy, error: tenancyError } = await admin.from('tenancies')
+      .select('id').eq('tenant_id', tenantId).eq('status', 'active').limit(1).maybeSingle()
+    if (tenancyError || !tenancy) return json({ error: 'Only tenants with an active tenancy can receive a portal message.' }, 400)
+    const recipient = String(tenant.email || '').trim().toLowerCase()
+    if (!recipient) return json({ error: 'This tenant does not have an email address on their profile.' }, 400)
+
+    try {
+      const provider = (Deno.env.get('EMAIL_PROVIDER') || 'resend').toLowerCase()
+      if (provider === 'google_apps_script') {
+        const url = Deno.env.get('GOOGLE_APPS_SCRIPT_URL')
+        const token = Deno.env.get('GOOGLE_APPS_SCRIPT_TOKEN')
+        if (!url || !token) throw new Error('Gmail sending is not configured in Supabase Edge Function secrets.')
+        const response = await fetch(url, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, to: recipient, subject, text: message }),
+        })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok || result.success !== true) throw new Error(result.error || `Google Apps Script returned HTTP ${response.status}.`)
+      } else if (provider === 'resend') {
+        const apiKey = Deno.env.get('RESEND_API_KEY')
+        const from = Deno.env.get('RESEND_FROM_EMAIL')
+        if (!apiKey || !from) throw new Error('Resend sending is not configured in Supabase Edge Function secrets.')
+        const html = message.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!).replace(/\n/g, '<br>')
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from, to: [recipient], subject, text: message, html: `<p>${html}</p>` }),
+        })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(result.message || `Resend returned HTTP ${response.status}.`)
+      } else {
+        throw new Error('EMAIL_PROVIDER must be google_apps_script or resend.')
+      }
+      return json({ sent: true, recipient, tenant_name: tenant.full_name })
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : 'The email could not be sent.' }, 502)
+    }
+  }
 
   let prompt: string
   if (mode === 'insights') {
