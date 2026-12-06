@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Building2, CalendarClock, CircleDollarSign, DoorOpen, Sparkles, Users, WalletCards } from 'lucide-react'
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Building2, CalendarClock, CircleDollarSign, DoorOpen, Send, Sparkles, Users, WalletCards } from 'lucide-react'
 import { CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { supabase } from '../lib/supabase.js'
 import { fetchAllRows } from '../lib/fetchAllRows.js'
