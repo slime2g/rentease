@@ -111,8 +111,24 @@ Deno.serve(async request => {
     const recipient = String(tenant.email || '').trim().toLowerCase()
     if (!recipient) return json({ error: 'This tenant does not have an email address on their profile.' }, 400)
 
+    const { data: historyRow, error: historyError } = await admin.from('notification_logs').insert({
+      notification_id: null,
+      rent_period_id: null,
+      tenancy_id: tenancy.id,
+      channel: 'email',
+      recipient,
+      source: 'manual_message',
+      subject,
+      message,
+      status: 'queued',
+      attempt_count: 1,
+      next_attempt_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    }).select('id').single()
+    if (historyError || !historyRow) return json({ error: 'Could not record this message in history, so it was not sent.' }, 500)
+
     try {
       const provider = (Deno.env.get('EMAIL_PROVIDER') || 'resend').toLowerCase()
+      let providerReference = ''
       if (provider === 'google_apps_script') {
         const url = Deno.env.get('GOOGLE_APPS_SCRIPT_URL')
         const token = Deno.env.get('GOOGLE_APPS_SCRIPT_TOKEN')
@@ -123,6 +139,7 @@ Deno.serve(async request => {
         })
         const result = await response.json().catch(() => ({}))
         if (!response.ok || result.success !== true) throw new Error(result.error || `Google Apps Script returned HTTP ${response.status}.`)
+        providerReference = String(result.reference || '')
       } else if (provider === 'resend') {
         const apiKey = Deno.env.get('RESEND_API_KEY')
         const from = Deno.env.get('RESEND_FROM_EMAIL')
@@ -134,12 +151,20 @@ Deno.serve(async request => {
         })
         const result = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(result.message || `Resend returned HTTP ${response.status}.`)
+        providerReference = String(result.id || '')
       } else {
         throw new Error('EMAIL_PROVIDER must be google_apps_script or resend.')
       }
+      const { error: historyUpdateError } = await admin.from('notification_logs').update({
+        status: 'sent', provider_reference: providerReference || null, error_message: null, sent_at: new Date().toISOString(),
+      }).eq('id', historyRow.id)
+      if (historyUpdateError) console.error('Email was accepted, but message history could not be updated:', historyUpdateError.message)
       return json({ sent: true, recipient, tenant_name: tenant.full_name })
     } catch (error) {
-      return json({ error: error instanceof Error ? error.message : 'The email could not be sent.' }, 502)
+      const errorMessage = error instanceof Error ? error.message.slice(0, 500) : 'The email could not be sent.'
+      const { error: historyUpdateError } = await admin.from('notification_logs').update({ status: 'failed', error_message: errorMessage }).eq('id', historyRow.id)
+      if (historyUpdateError) console.error('Email send failed and its message history could not be updated:', historyUpdateError.message)
+      return json({ error: errorMessage }, 502)
     }
   }
 

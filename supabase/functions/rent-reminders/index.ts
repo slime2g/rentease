@@ -156,7 +156,7 @@ async function sendViaProvider(channel: string, recipient: string, text: string,
   return String(body.messageId || body.MessageId || body.Data?.MessageId || '')
 }
 
-async function createOrReuseLog(admin: ReturnType<typeof supabaseAdmin>, args: { notificationId: string | null; periodId: string | null; dedupeKey: string | null; tenancyId: string | null; channel: string; recipient: string }) {
+async function createOrReuseLog(admin: ReturnType<typeof supabaseAdmin>, args: { notificationId: string | null; periodId: string | null; dedupeKey: string | null; tenancyId: string | null; channel: string; recipient: string; source: string; subject: string; message: string }) {
   let existing: AnyRow | null = null
   if (args.notificationId) {
     let query = admin.from('notification_logs').select('id,status,attempt_count,next_attempt_at').eq('notification_id', args.notificationId).eq('channel', args.channel)
@@ -167,7 +167,7 @@ async function createOrReuseLog(admin: ReturnType<typeof supabaseAdmin>, args: {
   if (existing?.status === 'sent') return { id: existing.id, skip: true, attempt: existing.attempt_count || 0 }
   if (existing && existing.next_attempt_at && new Date(existing.next_attempt_at).getTime() > Date.now()) return { id: existing.id, skip: true, attempt: existing.attempt_count || 0 }
   const attempt = Number(existing?.attempt_count || 0) + 1
-  const values = { notification_id: args.notificationId, rent_period_id: args.periodId, dedupe_key: args.dedupeKey, tenancy_id: args.tenancyId, channel: args.channel, recipient: args.recipient, status: 'queued', error_message: null, next_attempt_at: new Date(Date.now() + DAY_MS).toISOString(), attempt_count: attempt }
+  const values = { notification_id: args.notificationId, rent_period_id: args.periodId, dedupe_key: args.dedupeKey, tenancy_id: args.tenancyId, channel: args.channel, recipient: args.recipient, source: args.source, subject: args.subject, message: args.message, status: 'queued', error_message: null, next_attempt_at: new Date(Date.now() + DAY_MS).toISOString(), attempt_count: attempt }
   if (existing) {
     const { error } = await admin.from('notification_logs').update(values).eq('id', existing.id)
     if (error) throw new Error(error.message)
@@ -181,13 +181,14 @@ async function createOrReuseLog(admin: ReturnType<typeof supabaseAdmin>, args: {
 
 async function deliver(admin: ReturnType<typeof supabaseAdmin>, target: Target, profile: AnyRow, channel: string, config: AnyRow | null, manual = false) {
   const recipient = channel === 'email' ? String(target.tenancy.tenants?.email || '') : String(profile.phone || '')
-  const log = await createOrReuseLog(admin, { notificationId: manual ? null : config?.id, periodId: target.periodId || null, dedupeKey: manual ? null : target.agreementId || target.periodId || null, tenancyId: target.tenancy?.id || null, channel, recipient })
+  const text = channel === 'email' ? tenantEmailMessage(target, config, manual) : messageFor(target, config, manual)
+  const subject = channel === 'email' ? emailSubject(target, config, manual) : ''
+  const log = await createOrReuseLog(admin, { notificationId: manual ? null : config?.id, periodId: target.periodId || null, dedupeKey: manual ? null : target.agreementId || target.periodId || null, tenancyId: target.tenancy?.id || null, channel, recipient, source: manual ? 'manual_reminder' : 'automatic', subject, message: text })
   if (log.skip) return { channel, status: 'already_sent' }
   try {
     if (!recipient) throw new Error(channel === 'email' ? 'This tenant has no email address saved in their profile.' : 'Administrator phone is not set in the RentEase profile.')
-    const text = channel === 'email' ? tenantEmailMessage(target, config, manual) : messageFor(target, config, manual)
     const adminCopy = channel === 'email' && String(profile.email || '').toLowerCase() !== recipient.toLowerCase() ? String(profile.email || '') : ''
-    const providerReference = await sendViaProvider(channel, recipient, text, emailSubject(target, config, manual), adminCopy)
+    const providerReference = await sendViaProvider(channel, recipient, text, subject, adminCopy)
     const { error } = await admin.from('notification_logs').update({ status: 'sent', provider_reference: providerReference || null, error_message: null, sent_at: new Date().toISOString() }).eq('id', log.id)
     if (error) throw new Error(error.message)
     return { channel, status: 'sent' }
@@ -202,7 +203,7 @@ async function retryFailed(admin: ReturnType<typeof supabaseAdmin>, profile: Any
   const now = new Date().toISOString()
   const { data: logs, error } = await admin.from('notification_logs')
     .select('id,notification_id,rent_period_id,dedupe_key,tenancy_id,channel,recipient,status,attempt_count,next_attempt_at,notifications(id,name,event,days_offset,enabled),tenancies(id,annual_rent,tenants(full_name,email),rooms(room_number,properties(name))),rent_periods(id,tenancy_id,due_date,period_end,amount_due,payments(amount),tenancies(id,annual_rent,tenants(full_name,email),rooms(room_number,properties(name))))')
-    .in('status', ['queued', 'failed']).lte('next_attempt_at', now).lt('attempt_count', MAX_ATTEMPTS).order('created_at').limit(100)
+    .in('status', ['queued', 'failed']).in('source', ['automatic', 'manual_reminder']).lte('next_attempt_at', now).lt('attempt_count', MAX_ATTEMPTS).order('created_at').limit(100)
   if (error) throw new Error(error.message)
   const results = []
   for (const log of logs || []) {
@@ -230,9 +231,10 @@ async function retryFailed(admin: ReturnType<typeof supabaseAdmin>, profile: Any
     try {
       if (!recipient) throw new Error(log.channel === 'email' ? 'This tenant has no email address saved in their profile.' : 'Administrator phone is not set in the RentEase profile.')
       const text = log.channel === 'email' ? tenantEmailMessage(target, config, !config) : config ? messageFor(target, config) : messageFor(target, null, true)
+      const subject = log.channel === 'email' ? emailSubject(target, config, !config) : ''
       const adminCopy = log.channel === 'email' && String(profile.email || '').toLowerCase() !== recipient.toLowerCase() ? String(profile.email || '') : ''
-      const reference = await sendViaProvider(log.channel, recipient, text, emailSubject(target, config, !config), adminCopy)
-      await admin.from('notification_logs').update({ status: 'sent', recipient, provider_reference: reference || null, error_message: null, sent_at: new Date().toISOString() }).eq('id', log.id)
+      const reference = await sendViaProvider(log.channel, recipient, text, subject, adminCopy)
+      await admin.from('notification_logs').update({ status: 'sent', recipient, subject, message: text, provider_reference: reference || null, error_message: null, sent_at: new Date().toISOString() }).eq('id', log.id)
       results.push({ id: log.id, status: 'sent' })
     } catch (err) {
       const message = err instanceof Error ? err.message.slice(0, 500) : 'Notification delivery failed.'
