@@ -69,7 +69,7 @@ export default function DashboardPage() {
 
   const totalRooms=data.rooms.length, occupancy=totalRooms?Math.round(computed.occupied/totalRooms*100):0
   const dueEvents=[...computed.dueSoon.slice(0,3).map(p=>({id:p.id,name:p.tenancies?.tenants?.full_name||'Tenant',room:p.tenancies?.rooms?.room_number,due:p.due_date,balance:p.balance,kind:'Rent due'})),...computed.upcomingTenancies.slice(0,3).map(t=>({id:t.id,name:t.tenants?.full_name||'Tenant',room:t.rooms?.room_number,due:t.end_date,balance:Number(t.annual_rent||0),kind:'Rent expiry'}))].sort((a,b)=>a.due.localeCompare(b.due)).slice(0,5)
-  const messageTenants=[...new Map(data.tenancies.filter(t=>t.tenant_id&&t.tenants?.email).map(t=>[t.tenant_id,t.tenants])).values()]
+  const messageTenants=[...new Map(data.tenancies.filter(t=>t.tenant_id&&t.tenants?.email).map(t=>[t.tenant_id,{id:t.tenant_id,...t.tenants}])).values()]
   async function askAi(mode){
     setAiBusy(true);setAiError('');setAiText('');setSendSuccess('');setAiMode(mode)
     const metrics={properties:data.properties.length,rooms:totalRooms,occupiedRooms:computed.occupied,vacantRooms:computed.vacant,activeTenants:computed.activeTenants,occupancyPercent:occupancy,outstandingRentGhs:Math.round(computed.outstanding),overduePeriods:computed.overdue.length,overdueRentGhs:Math.round(computed.overdue.reduce((n,p)=>n+p.balance,0)),rentDueNext30Days:computed.dueSoon.length,rentDueNext30DaysGhs:Math.round(computed.dueSoon.reduce((n,p)=>n+p.balance,0)),rentCollectedThisMonthGhs:Math.round(computed.monthlyIncome),rentCollectedThisYearGhs:Math.round(computed.collectedYear)}
